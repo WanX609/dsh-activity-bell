@@ -1,0 +1,168 @@
+# 本 fork 相对上游 dsh-activity-bell 的改动
+
+上游：https://github.com/minivv/dsh-activity-bell （npm `dsh-activity-bell@0.1.2`）
+本目录：`D:\dsh_newli\plugins\dsh-activity-bell`，以 `file:` 依赖装进 desktop profile，
+所以改动不会被 `pnpm`/`dsh plugin` 的更新覆盖，但升级上游后需要重新打下面的补丁。
+
+## 补丁（只改 `lib/client.js` 里的 `.ab-badge` 规则）
+
+1. 角标底色由「错误红」改为「业务蓝」，即暗色主题下侧边栏选中项的那个蓝色
+   （`--dsw-alias-state-business-primary` → `--dsw-static-deepseek-400` = rgb(122,170,255)）：
+   ```diff
+   -  background: var(--dsw-alias-state-error-primary, #e5484d);
+   +  background: var(--dsw-alias-state-business-primary, #4176e6);
+   ```
+2. 圆点整体缩小约 12%（16px → 14px），圆角、内边距、字号、描边、偏移同步收一档：
+   ```diff
+   -  top: -2px;
+   -  inset-inline-end: -3px;
+   -  min-width: 16px;
+   -  height: 16px;
+   -  padding: 0 4px;
+   -  border-radius: 8px;
+   -  border: 2px solid var(--dsw-specific-sidebar-fill, transparent);
+   -  font-size: 10px;
+   +  top: -1px;
+   +  inset-inline-end: -2px;
+   +  min-width: 14px;
+   +  height: 14px;
+   +  padding: 0 3px;
+   +  border-radius: 7px;
+   +  border: 1.5px solid var(--dsw-specific-sidebar-fill, transparent);
+   +  font-size: 9px;
+   ```
+
+数字颜色沿用 `--dsw-alias-label-primary-inverted`（暗色主题下是深墨，配亮蓝底可读；
+亮色主题下是白字配深蓝底 `#4176e6`，同样可读）。
+
+## 重新打补丁
+
+解包上游新版本后，用 `grep -n "ab-badge" lib/client.js` 找到 `.ab-badge { ... }` 规则，
+把上面两处按同样方式改掉即可；其余文件保持上游原样，便于用 `diff -r` 对账。
+## 补丁 3：架构切换——不再用定位覆盖层，改成「替换 listArea 里的内容」
+
+背景：`GAkraW_listArea`（带 `data-sidebar-list-area`）是 DSH 官方注册的内侧滚动容器，
+而 `wtg9ga_scrollArea` 是外层滚动容器；官方还有一套 `scroll-handoff` 逻辑，会在 wheel 时用 JS
+直接写两者的 `scrollTop`。原来插件用 `position:absolute; inset:0` 的覆盖层，没有处理
+`listArea.scrollTop`，于是列表滚到中段时覆盖层内容跟着内容一起偏、面板底部被外层裁掉；
+同时覆盖层自带第三个滚动容器，与官方的两根滚动条叠在一起。
+
+改法（三处，全部不依赖任何量测）：
+
+1. `useHosts` 的挂载 effect：宿主进入正常流，并保存/恢复两个滚动位置
+```js
+const listArea = anchors.listArea;
+const outerScroller = listArea.closest('[class*="_scrollArea"]');
+const savedListTop = listArea.scrollTop;
+const savedOuterTop = outerScroller?.scrollTop ?? 0;
+const panel = mountContainer(listArea, null, "ab-panel-host");
+// cleanup：panel.remove(); 之后恢复 listArea.scrollTop / outerScroller.scrollTop
+```
+
+2. 打开时把官方的内侧滚动容器复位到顶部（活动内容已提交后）
+```js
+if (!active || !listArea || panelHost?.parentElement !== listArea) return;
+listArea.scrollTop = 0;
+```
+
+3. 内容提交后才隐藏官方树（用 JS 切类名，不用 `:has()`），宿主回到正常流，滚动统一交给 `listArea`
+```js
+// 活动内容已提交（panelHost 已在 listArea 内）后：
+listArea.classList.add("ab-bell-panel-open");
+listArea.scrollTop = 0;
+// 清理时（且要在恢复 scrollTop 之前）：
+listArea.classList.remove("ab-bell-panel-open");
+```
+```css
+.ab-bell-panel-open > [class*="_treeBody"] { display: none !important; }
+[data-sidebar-list-area] > .ab-panel-host { position: static; inset: auto; z-index: auto; display: block; height: auto;
+  pointer-events: auto; --ab-panel-pad-left: 0px; --ab-panel-pad-right: 0px; }
+[data-sidebar-list-area] > .ab-panel-host > .ab-panel { display: block; height: auto; }
+[data-sidebar-list-area] .ab-panel-scroll { display: block; flex: none; height: auto; overflow: visible; overscroll-behavior: auto; }
+```
+
+同时回退掉的旧做法（都已删除，别再捡回来）：
+- 面板高度 clamp（`getBoundingClientRect` + `scale = rect.height/offsetHeight` + 祖先裁剪求交 + scroll/resize/ResizeObserver）；
+- 右侧 gutter 补偿 `panel.style.right = -gutter`；
+- 对被覆盖兄弟节点写 `inert` / `visibility: hidden`；
+- 外层滚动锁 `ab-bell-scroll-locked`（`overflow-y:hidden !important` + `scrollbar-width:none !important`）；
+- 挂载时的 `applyRowInset(panel, measureRowInset(listArea))`（正常流已在官方内容区里，行内边距由活动行 CSS 负责）。
+
+保留：铃铛、`createPortal`、活动行 JSX、分组标题 `sticky`、`anchors?.listArea?.contains(target)` 的点击范围修复。
+
+验收（puppeteer，zoom 1.1，窗口 700）：打开后宿主 `position: static`、高度 1866（自然高度）、
+`treeBody` 为 `display: none`、`listArea.scrollTop` 归零、`scrollHeight 1696 / clientHeight 401`、
+`.ab-panel-scroll` 为 `overflow: visible`（不再有第三个滚动区）、首分组「今天」、26 行；
+把 `listArea.scrollTop` 设到 max=1295 时最后一行仍在座位框内；关闭后宿主移除、`treeBody` 恢复 `flex`、
+`listArea.scrollTop` 回到打开前的 120、无 JS 报错。
+### 为什么不用 `:has()`
+
+最初写成 `[data-sidebar-list-area]:has(> .ab-panel-host > .ab-panel) > [class*="_treeBody"]`。实测不是卡顿主因
+（热点击 22ms vs 类名 23ms），但 `:has()` 里带后代组合器会让侧栏每次 DOM 变动都要重新求值，属于纯损失，
+所以改成 JS 切类名（O(1)）。
+
+### 顺序坑（已修）
+
+关闭时必须先 `panel.remove()` + 移除 `ab-bell-panel-open`（官方树回到布局），**再**写回 `listArea.scrollTop`；
+否则树还是 `display:none`、滚动范围为空，还原值会被浏览器夹成 0。这条修复放在 `useHosts` 的 cleanup 里，
+因为它的 cleanup 比 `ActivityBell` 自己的 effect cleanup 先执行。
+
+### 实测（puppeteer，zoom 1.1，无头 Chrome）
+
+- 打开：`ab-bell-panel-open` 在、官方树 `display:none`、`listArea.scrollTop` 归零、26 行、首分组「今天」；
+- 关闭：类名移除、官方树 `flex`、`listArea.scrollTop` 还原到 90（打开前的值）、宿主移除；
+- 点活动行切换会话：**冷会话**首次约 330–700ms 长任务（对话内容挂载，与应用官方列表点击同源，与选择器写法无关）；
+  同一行再点（热）约 22–23ms。
+## 补丁 6：点击行切换会话的渲染开销
+
+三处改动（都不改行为，只降开销）：
+
+1. 活动行 memo 化。`ActivityRowItemMemo = React.memo(ActivityRowItem, sameRowProps)`，比较 `t`、三个回调，
+   以及 row 的 `id/title/folder/updatedAt/unread/running/pending/pinned/current`。
+2. 回调必须真正稳定，否则 memo 永远不命中：slot 的 `inject()` 每次渲染都会新建 `openSession`/`pinSession`/
+   `unpinSession`/`archiveSession`，所以把这些动作和 `t` 放进 `actions` ref，`togglePin`/`archive` 的依赖数组清空
+   （`archive` 只依赖 `showNotice`），`openRow` 只依赖 `acknowledge`。
+3. 点行时先 `openSession`（紧急更新），再把 `acknowledge`（清未读点，纯外观）包进 `React.startTransition`，
+   避免整份列表的重渲染挡住会话切换那一帧。
+
+实测（puppeteer，zoom 1.1，无头 Chrome，窗口 1100x700）：
+
+- 同一行连点（会话已热、无对话挂载）：约 20ms，与官方列表点击同量级；
+- 真正在两个会话间切换：200–350ms，长任务集中在对话挂载，两条路径都如此；
+- 「活动列表 vs 官方列表」的差值在多轮里落在 40–100ms 区间，但样本噪声大（有一批官方侧点击根本没触发切换，
+  测得 32ms 为无效数据），因此不把这 40–100ms 当作定论。插件自身可归因的开销是 10–20ms 量级。
+
+如果要求「和官方列表完全一致」，唯一的结构性办法是点行后关闭活动列表（`setActive(false)`），
+让侧栏立刻回到官方列表、我们的子树卸载——这是行为变更，未实施。
+## 补丁 7：点行留在活动列表 + 冻结已提交快照（替代 useDeferredValue）
+
+需求：点另一个会话要**留在活动列表这个层级**连续跳转，不能自动收起面板；同时点击手感要和官方列表一致。
+
+诊断（Event Timing，真实鼠标点击，每种列表 6 次，zoom 1.1，1100x700）：
+
+| | duration 中位 | inputDelay | 事件处理 | 事件处理最大值 | presentationDelay |
+|---|---|---|---|---|---|
+| 活动列表（改前，useDeferredValue） | 264ms | 3.2ms | 0.4ms | 79.6ms | 260ms |
+| 官方列表基线 | 352ms | 3.1ms | 0.4ms | 0.3ms | 349ms |
+| 活动列表（改后，冻结快照） | 232ms | 2.2ms | 0.2ms | 46.8ms | 229.6ms |
+| 官方列表基线（同日复测） | 224ms | 1.9ms | 0.2ms | 0.3ms | 222ms |
+
+结论：点击链路里插件的事件处理只有 0.2–0.4ms，真正的等待是 presentationDelay（对话内容挂载，两条路径一致）；
+唯一异常是「打开面板后第一次点击」的处理耗时（79.6ms → 46.8ms）。
+
+改法：
+1. 用「冻结已提交快照」替换 `useDeferredValue(groups)`：
+   - 新增 `frozenView` 状态与 `thawTimer`；`view` 的 `useMemo` 第一行 `if (frozenView !== null) return frozenView;`；
+   - `view` 里同时带上 `now`（分组标题要用），解构为 `groupsNow`；
+   - `committedView` ref 在 layout effect 里保存上一份已提交的 view；
+   - 面板 inert（!active）时清空冻结。
+2. `openRow`：先 `setFrozenView(committedView.current)` 冻结列表，再 `openSession(sessionId)` + `acknowledge(sessionId)`，
+   180ms 后 `setFrozenView(null)` 解冻一次读取最新数据。这样切换期间列表完全不动（current 标记、未读点都不闪），
+   解冻时一次更新到位。
+3. 面板 JSX 提前到 `if (hosts.bell === null) return null;` 之前，并用 `useMemo` 包住（依赖 `notice/groups/groupsNow/t/openRow/togglePin/archive`），
+   冻结期间同一份元素树被复用，不再重建 26 行 + 12 个分组标题。
+
+功能验证：点击后 60ms 时 current 标记尚未移动（冻结生效），1.2s 后目标行变成 current、面板仍打开、aria-pressed 仍为 true；
+关闭后面板卸载、类名移除、官方树回到 flex、listArea.scrollTop 还原；无 JS 报错。
+
+代价：解冻前的 180ms 内新状态不显示（点完立刻再看列表，排序/未读点最多晚 180ms 到位）。
