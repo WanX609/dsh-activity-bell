@@ -170,19 +170,22 @@ listArea.classList.remove("ab-bell-panel-open");
 > 初始提交是「0.1.2 + 本地补丁」的当前状态；之后每次改这里都提交一次，升级上游时先 `git fetch upstream`，
 > 再用 `git diff upstream/main -- lib/client.js` 对账。
 
-## 补丁 8：运行中标记改绿色
+## 补丁 8：会话完成后的未读点改蓝色（运行中转圈保持原样）
 
-需求：活动列表里「运行中」的标记要显示成绿色。
+需求：会话跑完、还没看过时行首的那个绿点，要改成和铃铛角标一致的业务蓝；「运行中」的灰色转圈不动。
 
-原实现：`RowMark` 在 `row.running` 时渲染 `StateDot state="ongoing"`（官方 spincner，描边取 `--dsw-alias-label-secondary`，暗色主题下是灰 `rgb(173,178,184)`）。
+原实现：`RowMark` 里 `row.unread` → `StateDot state="done"`，官方 CSS 是
+`._dot_[data-state=done]{color:var(--dsw-alias-state-success-primary)}`，点本身 `background: currentColor`，所以是绿点。
 
-改法（只加 CSS，不动 JSX）：
+改法（只加一条 CSS；上一轮误改的运行中转圈已回退）：
 ```css
-.ab-row-mark svg[data-state="ongoing"],
-.ab-row-mark svg[data-state="ongoing"] circle {
-  color: var(--dsw-alias-state-success-secondary, rgb(78, 209, 126));
-  stroke: currentColor;
+/* The dot paints its background from currentColor. */
+.ab-row-mark [data-state="done"] {
+  color: var(--dsw-alias-state-business-primary, rgb(122, 170, 255));
 }
 ```
-验证：`svg.color` 与两个 circle 的 `stroke` 均为 `rgb(78, 209, 126)`，轨道圈保持 0.25 透明度，截图确认绿色。
-注意：这是「绿色圆环 + 旋转弧线」，不是实心点；若要实心绿点，需要替换 RowMark 的 running 分支。
+
+用属性选择器而不是官方哈希类名（`_dot_1i3xo_2`），官方换版本时哈希会变、属性不会。
+
+验证：运行中转圈 computed color 回到 `rgb(173,178,184)`（回退成功）；当前没有未读行，用同结构的合成节点验证规则命中——
+`[data-state="done"]` 的 computed color 为 `rgb(122, 170, 255)`。等下次有会话跑完即可看到蓝点。
