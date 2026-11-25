@@ -166,3 +166,23 @@ listArea.classList.remove("ab-bell-panel-open");
 关闭后面板卸载、类名移除、官方树回到 flex、listArea.scrollTop 还原；无 JS 报错。
 
 代价：解冻前的 180ms 内新状态不显示（点完立刻再看列表，排序/未读点最多晚 180ms 到位）。
+> 版本管理：本目录已初始化 git 仓库（remote `upstream` = https://github.com/minivv/dsh-activity-bell.git）。
+> 初始提交是「0.1.2 + 本地补丁」的当前状态；之后每次改这里都提交一次，升级上游时先 `git fetch upstream`，
+> 再用 `git diff upstream/main -- lib/client.js` 对账。
+
+## 补丁 8：运行中标记改绿色
+
+需求：活动列表里「运行中」的标记要显示成绿色。
+
+原实现：`RowMark` 在 `row.running` 时渲染 `StateDot state="ongoing"`（官方 spincner，描边取 `--dsw-alias-label-secondary`，暗色主题下是灰 `rgb(173,178,184)`）。
+
+改法（只加 CSS，不动 JSX）：
+```css
+.ab-row-mark svg[data-state="ongoing"],
+.ab-row-mark svg[data-state="ongoing"] circle {
+  color: var(--dsw-alias-state-success-secondary, rgb(78, 209, 126));
+  stroke: currentColor;
+}
+```
+验证：`svg.color` 与两个 circle 的 `stroke` 均为 `rgb(78, 209, 126)`，轨道圈保持 0.25 透明度，截图确认绿色。
+注意：这是「绿色圆环 + 旋转弧线」，不是实心点；若要实心绿点，需要替换 RowMark 的 running 分支。
