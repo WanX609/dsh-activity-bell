@@ -1,3 +1,39 @@
+# dsh-activity-bell（个人 fork）
+
+> **这是 [minivv/dsh-activity-bell](https://github.com/minivv/dsh-activity-bell)（MIT）的个人修改版，不是上游项目本身。**
+> 上游原版请点上面的链接。本仓库的差异集中在观感与侧栏集成方式，逐条记录在 [PATCHES.md](./PATCHES.md)，
+> git 历史里也能逐次回看（含中途改错又回退的那次）。
+
+## 相对上游的改动
+
+1. **角标配色与尺寸**：错误红 → 业务蓝 `--dsw-alias-state-business-primary`（暗色主题下 `rgb(122,170,255)`），
+   圆点整体缩小一档（16px → 14px，字号 10 → 9px，描边环 2 → 1.5px）。
+2. **列表替换方式**：不再用绝对定位覆盖层，改为 portal 宿主进入官方 `listArea` 的正常流，
+   用 JS 类名隐藏官方 `treeBody`；滚动统一交给官方的内侧滚动容器（`data-sidebar-list-area`），
+   打开/关闭时保存并恢复 `listArea` 与外层 `scrollTop`。这样不会被侧栏滚动带走、也不会出现两层列表交叠。
+3. **切换会话的手感**：点行后**留在活动列表**（不自动收起）；切换瞬间冻结已提交的快照（180ms），
+   面板 JSX 用 `useMemo` 复用，避免 store 抖动时整份列表反复重绘。
+4. **未读完成点**：官方绿改为同一业务蓝，尺寸 8px → 10px（标记列 12px 内仍居中）。
+5. **渲染开销**：行组件 `React.memo` + 字段级比较；注入回调（`openSession`/`pinSession`/…）放进 ref 保持稳定，
+   否则 slot 的 `inject()` 每次渲染都新建回调，memo 永远不命中。
+
+## 安装（本地路径，非 npm 发布版）
+
+本 fork 以 `link:` 依赖装进 profile，不发布到 npm：
+
+```bash
+dsh plugin --profile desktop add "link:/path/to/dsh-activity-bell"
+```
+
+注意：`desktop` profile 由 Electron 应用独占管理，`dsh plugin --profile desktop` 会被 CLI 直接拒绝；
+实际要走桌面端自己的 CLI 通道（`ELECTRON_RUN_AS_NODE=1` + `resources/app/dsh/node_modules/@deepseek-ai/dsh-desktop-host/lib/cli.js`）。
+其他 profile（如 `web`）可直接用上面的命令。
+
+---
+
+<details>
+<summary>以下是上游 README 原文（描述的是官方版行为，配色/交互以本 fork 的改动为准）</summary>
+
 # dsh-activity-bell
 
 [![npm](https://img.shields.io/npm/v/dsh-activity-bell)](https://www.npmjs.com/package/dsh-activity-bell)
@@ -122,3 +158,4 @@ dsh plugin --profile web add dsh-activity-bell
 - [npm](https://www.npmjs.com/package/dsh-activity-bell)
 - [WeiSpot](https://weispot.vercel.app/projects/dsh-activity-bell)
 - [DSH 插件市场](https://github.com/dsh-market/dsh-market)
+</details>
