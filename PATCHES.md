@@ -206,3 +206,23 @@ setActive(false);
 ```
 
 验证（真实实例）：打开面板 → 点「插件」→ 面板仍打开（aria-pressed 仍 true）；点 header 搜索框 → 面板收起（false）。无 JS 报错。
+## 补丁 10：双击标题内联重命名
+
+需求：官方列表里双击会话标题可以改名，活动列表里也要能改。
+
+底层 API 与官方一致（这是关键）：官方对话框最终执行
+`sessions.using(sessionId, { source: 'workspaceOperation' }, ref => ref.binding.session.rename(title))`，
+我们调用的是同一条路径，因此 store 更新、官方侧栏同步、持久化都与官方一致。
+差别只在 UI：官方弹 `workspace.session-rename` 对话框，我们做的是行内编辑（那个对话框由官方模块私有闭包持有，插件拿不到入口）。
+
+实现（`lib/client.js`）：
+1. `apply()` 里补 `renameSession` 注入：`ctx.get('sessions').using(id, { source: 'workspaceOperation' }, ref => ref.binding.session.rename(title))`，
+   失败时抛出并落到面板的 notice（`action.renameFailed`）。
+2. 行组件：标题 span 加 `onDoubleClick` → 切成 `<input class="ab-row-rename">`，自动聚焦并全选；
+   回车提交、Esc 取消（用 `skipCommit` ref 防止 blur 重复提交）、失焦提交；空值或与原值相同则不提交。
+3. 回调走 `actions` ref 保持引用稳定，行 memo 比较里补上 `onRename`。
+4. 样式：输入框继承标题字体，下划线用业务蓝。
+
+验证（真实鼠标事件，先移除首启浮层）：先 `clickCount:1` 再 `clickCount:2` 才会产生真双击；
+输入框出现并带原标题 → 输入「改名验证AB」→ 回车：我们列表里标题变为新值、官方侧栏行同步出现新标题、
+编辑器消失、面板仍打开、无 JS 报错；另一行双击后按 Esc：编辑器消失、标题不变。
