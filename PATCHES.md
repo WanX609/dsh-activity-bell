@@ -189,3 +189,20 @@ listArea.classList.remove("ab-bell-panel-open");
 
 验证：运行中转圈 computed color 回到 `rgb(173,178,184)`（回退成功）；当前没有未读行，用同结构的合成节点验证规则命中——
 `[data-state="done"]` 的 computed color 为 `rgb(122, 170, 255)`。等下次有会话跑完即可看到蓝点。
+## 补丁 9：点上方导航不再收起活动列表
+
+症状：活动列表打开时，点侧栏上方的「插件 / Skill MCP / 上下文洞察 / Purge / 使用统计 / 记忆系统 / 更多」，
+活动列表会立刻收起、跳回按工作区分组的列表，很突兀。
+
+原因：原来的「点侧栏其它地方就把区域交还」规则，作用域是整个侧栏（`regionArea` 的父节点），
+把上方这些**不会换掉列表**的导航按钮也算了进去。
+
+改法（只动判定作用域）：只有区域自己的 header 才交还区域——那里的搜索框和视图选项确实会替换列表内容；
+上方全局导航与活动列表无关，不再触发收起。
+```js
+if (bellHost?.contains(target) === true) return;
+if (!header.contains(target)) return;   // 原来是 if (!sidebar.contains(target)) return;
+setActive(false);
+```
+
+验证（真实实例）：打开面板 → 点「插件」→ 面板仍打开（aria-pressed 仍 true）；点 header 搜索框 → 面板收起（false）。无 JS 报错。
