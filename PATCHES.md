@@ -226,3 +226,31 @@ setActive(false);
 验证（真实鼠标事件，先移除首启浮层）：先 `clickCount:1` 再 `clickCount:2` 才会产生真双击；
 输入框出现并带原标题 → 输入「改名验证AB」→ 回车：我们列表里标题变为新值、官方侧栏行同步出现新标题、
 编辑器消失、面板仍打开、无 JS 报错；另一行双击后按 Esc：编辑器消失、标题不变。
+
+## 补丁 11：正在看的会话跑完不记未读
+
+症状：人就停在这个会话里，它一跑完铃铛照样亮「1」，行首也点出蓝点；打开铃铛再回到会话，
+灯并不灭——看上去像未读没被清掉。实际是这条记录从一开始就不该产生。
+
+根因：官方 `UiSession.observeRunning` 有主视图豁免——
+`if (running) completionUnread.delete(id); else if (... && !this.isMain(sessionId)) completionUnread.add(id)`，
+`isMain(id) = (retainedBy.mainView ?? 0) > 0`；`reconcileStatus` 里也把 main 的 id 从 `completionUnread` 删掉。
+插件自己那份未读集合（`nextPending` 的 pending）只看「运行中 → 结束」，没有这条豁免，
+于是 `buildActivityGroups` 里的 `unread = status?.completionUnread || completedSince.has(id)`
+被插件这半边点亮，徽标由 `countUnread` 同样计入。
+
+改法（只动 `lib/client.js` 的 `nextPending`）：
+```diff
+-    if (before?.running === true) edit().add(id);
++    if (before?.running === true) {
++      // 正在看的会话跑完不算未读（与官方 UiSession.isMain 的豁免一致）。
++      if (facts.mainView) edit().delete(id);
++      else edit().add(id);
++    }
+```
+`facts.mainView` 就是 `sessionFacts` 里算好的 `retainedBy.mainView > 0`，与官方 `isMain` 同一个字段；
+顺手 `delete` 是为了清掉切换瞬间残留的旧标记。状态没变时 `nextPending` 末尾的等值判断会返回原集合，不触发重渲染。
+
+验证（抽出 `nextPending` 原函数跑 7 个用例，全部通过）：
+正在看着跑完→不记；后台跑完→记；跑完瞬间切进来→不记；已记后打开→清；重新开跑→清；
+正在看着且有残留标记→清；会话消失→清。
