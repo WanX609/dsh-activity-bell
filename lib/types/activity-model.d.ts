@@ -5,8 +5,8 @@
  * The module is deliberately free of React, DOM, and DSH services. The client
  * half feeds it the three snapshots it already reads (Session list, Session UI
  * status, Workspace registry) and renders the result; the tests feed it plain
- * objects. Filtering mirrors the sidebar browser's own visibility rule so the
- * bell never counts a row the browsing region would hide.
+ * objects. The activity list applies its own archive mode, while the badge
+ * always tracks unarchived completions across workspaces.
  *
  * @module dsh-activity-bell/activity-model
  */
@@ -66,6 +66,8 @@ export interface ActivityInputs<Id extends string = string> {
      */
     readonly completedSince?: ReadonlySet<Id>;
 }
+/** Archive visibility: unarchived, all, or archived only. */
+export type ArchivedMode = 'default' | 'show' | 'only';
 /** Pending-interaction kinds that carry a dedicated row marker. */
 export type ActivityAttention = 'approval' | 'plan-review' | 'question';
 /** The calendar bucket a row belongs to, resolved against a caller-supplied "now". */
@@ -99,6 +101,8 @@ export interface ActivityRow<Id extends string = string> {
     readonly pending: ActivityAttention | undefined;
     /** In the registry-global pin set. */
     readonly pinned: boolean;
+    /** In the registry-global archive set. */
+    readonly archived: boolean;
     /** The Session the conversation column currently shows. */
     readonly current: boolean;
     readonly bucket: ActivityDayBucket;
@@ -109,7 +113,7 @@ export interface ActivityGroup<Id extends string = string> {
     readonly bucket: ActivityDayBucket;
     readonly rows: readonly ActivityRow<Id>[];
 }
-/** Default cap on rendered rows; the badge still counts every unread Session. */
+/** Default cap on rendered rows; the badge counts all unarchived completions. */
 export declare const ACTIVITY_ROW_LIMIT = 200;
 /**
  * Resolve the calendar day a Session belongs to.
@@ -128,20 +132,20 @@ export declare function pathBasename(path: string | undefined): string | undefin
 /**
  * Project the three snapshots into day-grouped activity sections.
  *
- * Rows are filtered to the Sessions the sidebar itself would show, ordered by
- * latest update (newest first, id as the deterministic tie-break), capped at
- * `limit`, then folded into day sections whose order follows the newest row in
- * each section.
+ * Rows are filtered by archive mode, then ordered by latest update (newest
+ * first, id as the deterministic tie-break). The render cap applies after
+ * filtering and sorting. The remaining rows are folded into day sections.
  *
  * @param inputs - Session, status, and Workspace snapshots.
  * @param now - render instant (epoch ms) used for the day buckets.
- * @param limit - maximum rows to render.
+ * @param mode - archive visibility for this activity list.
+ * @param limit - maximum rows to render after filtering and sorting.
  * @returns day sections, newest first.
  */
-export declare function buildActivityGroups<Id extends string = string>(inputs: ActivityInputs<Id>, now: number, limit?: number): ActivityGroup<Id>[];
+export declare function buildActivityGroups<Id extends string = string>(inputs: ActivityInputs<Id>, now: number, mode?: ArchivedMode, limit?: number): ActivityGroup<Id>[];
 /**
- * Count the Sessions that finished while unopened, restricted to the rows the
- * activity list would show so the badge and the list can never disagree.
+ * Count all unarchived Sessions that finished while unopened, independently
+ * of the activity list's archive mode and render cap.
  *
  * @param inputs - Session, status, and Workspace snapshots.
  * @returns the unread completion count.

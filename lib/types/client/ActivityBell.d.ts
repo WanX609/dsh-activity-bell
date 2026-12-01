@@ -21,6 +21,7 @@ export interface ActivityBellInjected {
      * rejection carries its own message for the inline notice.
      */
     readonly archiveSession: (sessionId: SessionId) => Promise<void>;
+    readonly unarchiveSession: (sessionId: SessionId) => Promise<void>;
     readonly sessions: SnapshotSource<SessionListState>;
     readonly statuses: SnapshotSource<SessionStatusSnapshot>;
     readonly workspaces: SnapshotSource<WorkspaceSnapshot>;
@@ -33,4 +34,4 @@ export type ActivityBellProps = PropsRuntime<'sidebar.footer.action'> & PropsLoc
  * @param props - shell share, locale seat, and injected business face.
  * @returns the two portals, or null before the sidebar region exists.
  */
-export declare function ActivityBell({ wide, t, openSession, pinSession, unpinSession, archiveSession, sessions, statuses, workspaces, }: ActivityBellProps): ReactElement | null;
+export declare function ActivityBell({ wide, t, openSession, pinSession, unpinSession, archiveSession, unarchiveSession, sessions, statuses, workspaces, }: ActivityBellProps): ReactElement | null;
