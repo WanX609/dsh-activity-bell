@@ -199,8 +199,21 @@ async function checkArchivePanel() {
   const isOpen = () => bell().getAttribute('aria-pressed') === 'true';
   const listArea = query('[data-sidebar-list-area]');
   const rowIds = () => Array.from(document.querySelectorAll('.ab-row'), row => row.title);
-  // The panel samples the snapshot every 500ms; wait past one full tick.
-  const settle = () => new Promise(resolve => setTimeout(resolve, 560));
+  // The panel samples the snapshot every 500ms. Wait for the expected rows instead
+  // of sleeping a fixed span, so a slow machine cannot flake the suite.
+  const waitFor = async (check) => {
+    const deadline = Date.now() + 5000;
+    for (;;) {
+      try {
+        check();
+        return;
+      } catch (error) {
+        if (Date.now() > deadline) throw error;
+      }
+      await new Promise(resolve => setTimeout(resolve, 25));
+    }
+  };
+  const waitRows = expected => waitFor(() => assert.deepEqual(rowIds(), expected));
   let officialWrites = 0;
   let writingFromTest = false;
   // jsdom's Storage is a named-property proxy, so spy on the prototype rather than
@@ -246,7 +259,7 @@ async function checkArchivePanel() {
   props.workspaces.publish(archiveInputs.workspaces);
   statuses.publish(new Map([['active-new', { completionUnread: true }], ['archived-new', { running: true }]]));
   bell().click();
-  await settle();
+  await pause();
   statuses.publish(new Map([['active-new', { completionUnread: true }]]));
   await pause();
   assert.deepEqual(rowIds(), orders.default, 'an absent snapshot reads as the shipped default');
@@ -255,21 +268,29 @@ async function checkArchivePanel() {
   assert.ok(!query('.ab-row-current'), 'the committed view stays frozen during a session switch');
   listArea.scrollTop = 100;
   setOfficialMode('show');
-  await settle();
+  await waitRows(orders.show);
   assert.deepEqual(rowIds(), orders.show, 'the official snapshot replaces the frozen view');
   assert.equal(listArea.scrollTop, 0);
   assert.equal(query('.ab-badge').textContent, '1', 'the badge is mode-independent');
 
   setOfficialMode('only');
-  await settle();
-  assert.deepEqual(rowIds(), orders.only);
+  await waitRows(orders.only);
 
   setOfficialMode('bogus');
-  await settle();
+  await waitRows(orders.default);
   assert.deepEqual(rowIds(), orders.default, 'an unreadable snapshot falls back to default');
 
+  // A blocked storage read must keep the last mode and recover on a later tick.
+  const nativeGetItem = storagePrototype.getItem;
+  storagePrototype.getItem = function () { throw new Error('storage blocked'); };
+  await new Promise(resolve => setTimeout(resolve, 560));
+  assert.deepEqual(rowIds(), orders.default, 'an unreadable snapshot keeps the last known mode');
+  storagePrototype.getItem = nativeGetItem;
+  setOfficialMode('only');
+  await waitRows(orders.only);
+
   setOfficialMode('show');
-  await settle();
+  await waitRows(orders.show);
   const archivedRow = query('.ab-row-archived[title="archived-new"]');
   assert.ok(archivedRow.querySelector('.ab-sr-only'), 'background completion is unread');
   archivedRow.click();
@@ -288,8 +309,7 @@ async function checkArchivePanel() {
 
   props.workspaces.publish({ ...archiveInputs.workspaces, archivedSessionIds: [] });
   setOfficialMode('only');
-  await settle();
-  assert.equal(query('.ab-empty').textContent, 'panel.emptyArchived');
+  await waitFor(() => assert.equal(query('.ab-empty').textContent, 'panel.emptyArchived'));
 
   DOM.flushSync(() => document.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true })));
   assert.ok(!isOpen());
