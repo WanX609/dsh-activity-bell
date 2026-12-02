@@ -338,6 +338,26 @@ async function checkArchivePanel() {
   assert.ok(query('.ab-row[title="archived-new"] button[aria-label="action.archive"]'));
   assert.ok(!query('.ab-row-archived[title="archived-new"]'), 'memoized row updates on unarchive');
 
+  // Guard regression: whichever side says archived wins, and a refusal thaws
+  // the stale label so the row refreshes instead of lying.
+  props.workspaces.publish(archiveInputs.workspaces);
+  setOfficialMode('show');
+  await waitRows(orders.show);
+  DOM.flushSync(() => query('.ab-row[title="active-new"]').click());
+  props.workspaces.publish({ ...archiveInputs.workspaces, archivedSessionIds: [] });
+  await pause();   // let the live snapshot commit; the frozen view is still on screen
+  DOM.flushSync(() => query('.ab-row-archived[title="archived-new"]').click());
+  assert.equal(selected, 'active-new', 'a row labelled archived never opens, even once the registry drops it');
+  await pause();
+  assert.equal(query('.ab-fixture-toast').textContent, 'notice.archivedNotOpenable');
+  assert.equal(query('.ab-row-archived[title="archived-new"]'), null, 'the refusal thaws the stale label');
+
+  DOM.flushSync(() => query('.ab-row[title="active-new"]').click());
+  props.workspaces.publish({ ...archiveInputs.workspaces, archivedSessionIds: ['active-old'] });
+  await pause();
+  DOM.flushSync(() => query('.ab-row[title="active-old"]').click());
+  assert.equal(selected, 'active-new', 'a row the registry has archived never opens');
+
   props.workspaces.publish({ ...archiveInputs.workspaces, archivedSessionIds: [] });
   setOfficialMode('only');
   await waitFor(() => assert.equal(query('.ab-empty').textContent, 'panel.emptyArchived'));
