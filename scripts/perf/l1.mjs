@@ -165,6 +165,19 @@ function checkArchiveModel(build) {
     assert.deepEqual(rowsOf(build(archiveInputs, now, mode, 1)).map(row => row.id), orders[mode].slice(0, 1));
   }
 }
+function checkFilterBeforeCap(build) {
+  const many = Array.from({ length: 205 }, (_, i) => 'many-' + i);
+  const oldest = many[many.length - 1];
+  const inputs = {
+    sessions: { ids: many, byId: Object.fromEntries(many.map((id, i) => [id, {
+      id, displayTitle: id, updatedAt: now - i * 1000, cwd: '/fixture', running: false,
+    }])) },
+    statuses: new Map(),
+    workspaces: { items: [], archivedSessionIds: [oldest] },
+  };
+  assert.equal(rowsOf(build(inputs, now, 'default')).length, 200, 'the default view stops at the render cap');
+  assert.deepEqual(rowsOf(build(inputs, now, 'only')).map(row => row.id), [oldest], 'filtering runs before the cap');
+}
 function measureArchiveModes() {
   const ids = Array.from({ length: 1000 }, (_, i) => 'benchmark-' + i);
   const inputs = {
@@ -191,6 +204,7 @@ let archiveGroupMicroseconds;
 if (!originalVersion) {
   checkArchiveModel(buildActivityGroups);
   checkArchiveModel(baseline.buildActivityGroups);
+  checkFilterBeforeCap(buildActivityGroups);
   assert.equal(countUnread(archiveInputs), 1, 'archived completions never contribute to the global badge');
   archiveGroupMicroseconds = measureArchiveModes();
   window.localStorage.removeItem(OFFICIAL_KEY);
@@ -308,6 +322,11 @@ async function checkArchivePanel() {
     await pause();
   }
   assert.equal(document.querySelectorAll('.ab-fixture-toast').length, 1, 'repeat clicks keep a single notice');
+  const staleDone = toastDone;
+  archivedRow.click();
+  await pause();
+  DOM.flushSync(() => staleDone());
+  assert.equal(document.querySelectorAll('.ab-fixture-toast').length, 1, 'a stale dismissal keeps the newer notice');
   DOM.flushSync(() => toastDone());
   assert.equal(document.querySelectorAll('.ab-fixture-toast').length, 0, 'the host dismissal clears the notice');
   query('.ab-row-archived button[aria-label="action.unarchive"]').click();
