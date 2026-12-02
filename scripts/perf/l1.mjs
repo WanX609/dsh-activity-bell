@@ -35,7 +35,8 @@ const primitives = {
   Tooltip: ({ children }) => children, StateDot: () => React.createElement('span'),
   IconFolderOpenOutlineRegular: icon, IconPinFillRegular: icon,
   IconPinOutlineRegular: icon, IconArchiveOutlineRegular: icon,
-  IconArchiveOffOutlineRegular: icon,
+  IconArchiveOffOutlineRegular: icon, IconWarningOutlineRegular: icon,
+  Toast: ({ text }) => React.createElement('div', { className: 'ab-fixture-toast', role: 'alert' }, text),
 };
 const modules = { react: React, 'react-dom': DOM, 'react/jsx-runtime': jsx,
   '@deepseek-ai/dsh-client-ui-primitives': primitives };
@@ -295,12 +296,12 @@ async function checkArchivePanel() {
   assert.ok(archivedRow.querySelector('.ab-sr-only'), 'background completion is unread');
   archivedRow.click();
   await pause();
-  assert.equal(query('.ab-panel-notice').textContent, 'notice.archivedNotOpenable');
+  assert.equal(query('.ab-fixture-toast').textContent, 'notice.archivedNotOpenable');
   assert.equal(selected, 'active-old');
   assert.ok(archivedRow.querySelector('.ab-sr-only'), 'clicking an archived session preserves unread');
   query('.ab-row-archived button[aria-label="action.unarchive"]').click();
   await pause();
-  assert.equal(query('.ab-panel-notice').textContent, 'action.unarchiveFailed');
+  assert.equal(query('.ab-fixture-toast').textContent, 'action.unarchiveFailed');
   query('.ab-row-archived button[aria-label="action.unarchive"]').click();
   await pause();
   assert.deepEqual(unarchiveCalls, ['archived-new', 'archived-new']);
