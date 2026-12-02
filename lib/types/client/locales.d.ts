@@ -12,11 +12,6 @@ export declare const zh: {
     'panel.aria': string;
     'panel.empty': string;
     'panel.emptyArchived': string;
-    'filter.label': string;
-    'filter.hide': string;
-    'filter.show': string;
-    'filter.only': string;
-    'filter.hint': string;
     'row.untitled': string;
     'row.unread': string;
     'row.running': string;

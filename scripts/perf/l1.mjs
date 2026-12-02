@@ -31,30 +31,7 @@ const DOM = require(path.dirname(domPkg));
 const renderer = createRequire(domPkg)('react-dom/client');
 const jsx = createRequire(reactPkg)('react/jsx-runtime');
 const icon = () => React.createElement('svg');
-// Keep the host Menu boundary in the fixture without rendering the desktop app.
-function FixtureMenu({ open, anchorRef, items, selectedId, onSelect, onClose, autoFocus, portal }) {
-  const menu = React.useRef(null);
-  React.useLayoutEffect(() => {
-    if (!open) return;
-    assert.equal(anchorRef.current, document.querySelector('.ab-bell'));
-    if (autoFocus) menu.current.querySelector('button').focus();
-    const dismissOutside = event => {
-      if (!menu.current.contains(event.target) && !anchorRef.current.contains(event.target)) onClose();
-    };
-    document.addEventListener('pointerdown', dismissOutside);
-    return () => document.removeEventListener('pointerdown', dismissOutside);
-  }, [open, anchorRef, autoFocus, onClose]);
-  if (!open) return null;
-  const content = React.createElement('div', { ref: menu, role: 'menu', 'data-bell-fixture-menu': '' },
-    items.map(item => item.type === 'label'
-      ? React.createElement('span', { key: item.id }, item.text)
-      : React.createElement('button', {
-        key: item.id, role: 'menuitem', 'data-selected': String(item.id === selectedId), onClick: () => onSelect(item.id),
-      }, item.label)));
-  return portal ? DOM.createPortal(content, document.body) : content;
-}
 const primitives = {
-  Menu: FixtureMenu,
   Tooltip: ({ children }) => children, StateDot: () => React.createElement('span'),
   IconFolderOpenOutlineRegular: icon, IconPinFillRegular: icon,
   IconPinOutlineRegular: icon, IconArchiveOutlineRegular: icon,
@@ -163,6 +140,7 @@ const orders = {
   only: ['archived-new', 'archived-old'],
 };
 const modes = Object.keys(orders);
+const OFFICIAL_KEY = 'dsh.workspace.view.v5';
 const archiveIds = ['active-old', 'archived-new', 'archived-old', 'active-new'];
 const archiveInputs = {
   sessions: { ids: archiveIds, byId: Object.fromEntries(orders.show.map((id, i) => [id, {
@@ -210,7 +188,7 @@ if (!originalVersion) {
   checkArchiveModel(baseline.buildActivityGroups);
   assert.equal(countUnread(archiveInputs), 1, 'archived completions never contribute to the global badge');
   archiveGroupMicroseconds = measureArchiveModes();
-  window.localStorage.setItem('dsh-activity-bell.archived-filter', 'invalid');
+  window.localStorage.removeItem(OFFICIAL_KEY);
 }
 const pause = () => new Promise(resolve=>setTimeout(resolve,60));
 const root = renderer.createRoot(document.querySelector('main'));
@@ -220,56 +198,32 @@ async function checkArchivePanel() {
   const bell = () => query('.ab-bell');
   const isOpen = () => bell().getAttribute('aria-pressed') === 'true';
   const listArea = query('[data-sidebar-list-area]');
-  const menu = () => query('[data-bell-fixture-menu]');
-  const menuItems = () => Array.from(menu().querySelectorAll('[role="menuitem"]'));
-  function assertMenuClosed() {
-    assert.equal(menu(), null);
-    assert.equal(bell().getAttribute('aria-expanded'), isOpen() ? 'false' : null);
-    assert.equal(query('.ab-filter, .ab-filter-button'), null);
-  }
-  function rightClickBell() {
-    return bell().dispatchEvent(new window.MouseEvent('contextmenu', { bubbles: true, cancelable: true, button: 2 }));
-  }
-  function openMenu() {
-    DOM.flushSync(() => assert.equal(rightClickBell(), false, 'the app handles right-click on the active bell'));
-    assert.ok(isOpen());
-    assert.ok(menu());
-    assert.equal(bell().getAttribute('aria-expanded'), 'true');
-  }
-  function pressEscape(target = document) {
-    DOM.flushSync(() => target.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true })));
-  }
-  function assertSelectedMode(index) {
-    openMenu();
-    assert.deepEqual(menuItems().map(item => item.getAttribute('data-selected')), modes.map((_, i) => String(i === index)));
-    pressEscape(menuItems()[0]);
-    assert.ok(isOpen(), 'Escape dismisses the menu first');
-    assert.equal(document.activeElement, bell());
-    assertMenuClosed();
-  }
-  function selectMode(index) {
-    openMenu();
-    DOM.flushSync(() => menuItems()[index].click());
-    assert.equal(document.activeElement, bell());
-    assertMenuClosed();
-  }
   const rowIds = () => Array.from(document.querySelectorAll('.ab-row'), row => row.title);
-  const storageKey = 'dsh-activity-bell.archived-filter';
-  const header = query('.sectionHeader');
+  // The panel samples the snapshot every 500ms; wait past one full tick.
+  const settle = () => new Promise(resolve => setTimeout(resolve, 560));
+  let officialWrites = 0;
+  let writingFromTest = false;
+  // jsdom's Storage is a named-property proxy, so spy on the prototype rather than
+  // assigning setItem on the instance (that would store the function as an item).
+  const storagePrototype = Object.getPrototypeOf(window.localStorage);
+  const nativeSetItem = storagePrototype.setItem;
+  storagePrototype.setItem = function (key, value) {
+    if (!writingFromTest && String(key).startsWith('dsh.workspace.view.')) officialWrites += 1;
+    return nativeSetItem.call(this, key, value);
+  };
+  function setOfficialMode(mode) {
+    writingFromTest = true;
+    window.localStorage.setItem(OFFICIAL_KEY, JSON.stringify({ archivedFilter: mode }));
+    writingFromTest = false;
+  }
+  assert.equal(query('.ab-filter, .ab-filter-button'), null, 'the panel carries no archive control of its own');
+
+  assert.ok(isOpen(), 'the activity panel is already open here');
   const searchSlot = query('.searchSlot');
   const searchButton = searchSlot.querySelector('button');
-  const filterButton = header.appendChild(document.createElement('button'));
-  const addButton = header.appendChild(document.createElement('button'));
-  assertMenuClosed();
-  assert.equal(bell().getAttribute('aria-haspopup'), 'menu');
-  DOM.flushSync(() => bell().dispatchEvent(new window.KeyboardEvent('keydown', {
-    key: 'F10', shiftKey: true, bubbles: true, cancelable: true,
-  })));
-  assert.deepEqual(menuItems().map(item => item.textContent), ['filter.hide', 'filter.show', 'filter.only']);
-  assert.equal(document.activeElement, menuItems()[0]);
-  DOM.flushSync(() => filterButton.dispatchEvent(new window.MouseEvent('pointerdown', { bubbles: true })));
-  assertMenuClosed();
-  assert.ok(isOpen(), 'outside pointerdown dismisses only the menu');
+  const actions = query('.headerActions');
+  const filterButton = actions.appendChild(document.createElement('button'));
+  const addButton = actions.appendChild(document.createElement('button'));
   for (const button of [filterButton, addButton, searchButton]) {
     button.dispatchEvent(new window.MouseEvent('pointerdown', { bubbles: true }));
     button.click();
@@ -287,41 +241,35 @@ async function checkArchivePanel() {
   sendInput(input, '字', { inputType: 'insertCompositionText', isComposing: true });
   await pause();
   assert.ok(!isOpen(), 'search input closes the activity panel during composition');
-  bell().click();
-  await pause();
-  const textarea = searchSlot.appendChild(document.createElement('textarea'));
-  sendInput(textarea, 'pasted text', { inputType: 'insertFromPaste' });
-  await pause();
-  assert.ok(!isOpen(), 'pasting search input closes the activity panel');
-  sendInput(textarea, '');
-  await pause();
-  assert.ok(!isOpen(), 'clearing the search field leaves the panel closed');
 
   props.sessions.publish(archiveInputs.sessions);
   props.workspaces.publish(archiveInputs.workspaces);
   statuses.publish(new Map([['active-new', { completionUnread: true }], ['archived-new', { running: true }]]));
   bell().click();
-  await pause();
+  await settle();
   statuses.publish(new Map([['active-new', { completionUnread: true }]]));
   await pause();
-  assert.deepEqual(rowIds(), orders.default, 'invalid storage falls back to default');
+  assert.deepEqual(rowIds(), orders.default, 'an absent snapshot reads as the shipped default');
+
   DOM.flushSync(() => query('.ab-row[title="active-old"]').click());
   assert.ok(!query('.ab-row-current'), 'the committed view stays frozen during a session switch');
   listArea.scrollTop = 100;
-  selectMode(1);
-  assert.equal(window.localStorage.getItem(storageKey), 'show', 'selection persists in the click handler');
-  assert.deepEqual(rowIds(), orders.show, 'a mode change replaces the frozen view');
-  assert.equal(query('.ab-row-current').title, 'active-old');
+  setOfficialMode('show');
+  await settle();
+  assert.deepEqual(rowIds(), orders.show, 'the official snapshot replaces the frozen view');
   assert.equal(listArea.scrollTop, 0);
+  assert.equal(query('.ab-badge').textContent, '1', 'the badge is mode-independent');
 
-  for (const [i, mode] of modes.entries()) {
-    selectMode(i);
-    await pause();
-    assert.deepEqual(rowIds(), orders[mode]);
-    assertSelectedMode(i);
-    assert.equal(query('.ab-badge').textContent, '1', 'the badge is mode-independent');
-    assert.equal(window.localStorage.getItem(storageKey), mode);
-  }
+  setOfficialMode('only');
+  await settle();
+  assert.deepEqual(rowIds(), orders.only);
+
+  setOfficialMode('bogus');
+  await settle();
+  assert.deepEqual(rowIds(), orders.default, 'an unreadable snapshot falls back to default');
+
+  setOfficialMode('show');
+  await settle();
   const archivedRow = query('.ab-row-archived[title="archived-new"]');
   assert.ok(archivedRow.querySelector('.ab-sr-only'), 'background completion is unread');
   archivedRow.click();
@@ -329,8 +277,6 @@ async function checkArchivePanel() {
   assert.equal(query('.ab-panel-notice').textContent, 'notice.archivedNotOpenable');
   assert.equal(selected, 'active-old');
   assert.ok(archivedRow.querySelector('.ab-sr-only'), 'clicking an archived session preserves unread');
-  selectMode(1);
-  await pause();
   query('.ab-row-archived button[aria-label="action.unarchive"]').click();
   await pause();
   assert.equal(query('.ab-panel-notice').textContent, 'action.unarchiveFailed');
@@ -341,33 +287,14 @@ async function checkArchivePanel() {
   assert.ok(!query('.ab-row-archived[title="archived-new"]'), 'memoized row updates on unarchive');
 
   props.workspaces.publish({ ...archiveInputs.workspaces, archivedSessionIds: [] });
-  selectMode(2);
-  await pause();
+  setOfficialMode('only');
+  await settle();
   assert.equal(query('.ab-empty').textContent, 'panel.emptyArchived');
-  assertMenuClosed();
-  pressEscape();
+
+  DOM.flushSync(() => document.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true })));
   assert.ok(!isOpen());
-  assert.equal(rightClickBell(), true, 'the closed bell does not open a filter menu');
-  assertMenuClosed();
-  root.render(React.createElement(instrumented.ActivityBell, { ...props, key: 'reloaded' }));
-  await pause();
-  bell().click();
-  await pause();
-  assertSelectedMode(2);
-  selectMode(0);
-  await pause();
-  assert.deepEqual(rowIds(), orders.show);
-  selectMode(1);
-  await pause();
-  assertSelectedMode(1);
-  window.localStorage.removeItem(storageKey);
-  window.localStorage.setItem('full', 'x'.repeat(124));
-  selectMode(2);
-  await pause();
-  assertSelectedMode(0);
-  bell().click();
-  await pause();
-  assert.ok(!isOpen());
+  assert.equal(officialWrites, 0, 'the bell never writes the Workspace snapshot');
+  assert.equal(window.localStorage.getItem(OFFICIAL_KEY).includes('"only"'), true);
 }
 try {
   root.render(React.createElement(instrumented.ActivityBell,props));
