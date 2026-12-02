@@ -31,12 +31,16 @@ const DOM = require(path.dirname(domPkg));
 const renderer = createRequire(domPkg)('react-dom/client');
 const jsx = createRequire(reactPkg)('react/jsx-runtime');
 const icon = () => React.createElement('svg');
+let toastDone = null;
 const primitives = {
   Tooltip: ({ children }) => children, StateDot: () => React.createElement('span'),
   IconFolderOpenOutlineRegular: icon, IconPinFillRegular: icon,
   IconPinOutlineRegular: icon, IconArchiveOutlineRegular: icon,
   IconArchiveOffOutlineRegular: icon, IconWarningOutlineRegular: icon,
-  Toast: ({ text }) => React.createElement('div', { className: 'ab-fixture-toast', role: 'alert' }, text),
+  Toast: ({ text, onDone }) => {
+    toastDone = onDone;
+    return React.createElement('div', { className: 'ab-fixture-toast', role: 'alert' }, text);
+  },
 };
 const modules = { react: React, 'react-dom': DOM, 'react/jsx-runtime': jsx,
   '@deepseek-ai/dsh-client-ui-primitives': primitives };
@@ -299,6 +303,13 @@ async function checkArchivePanel() {
   assert.equal(query('.ab-fixture-toast').textContent, 'notice.archivedNotOpenable');
   assert.equal(selected, 'active-old');
   assert.ok(archivedRow.querySelector('.ab-sr-only'), 'clicking an archived session preserves unread');
+  for (let i = 0; i < 4; i += 1) {
+    archivedRow.click();
+    await pause();
+  }
+  assert.equal(document.querySelectorAll('.ab-fixture-toast').length, 1, 'repeat clicks keep a single notice');
+  DOM.flushSync(() => toastDone());
+  assert.equal(document.querySelectorAll('.ab-fixture-toast').length, 0, 'the host dismissal clears the notice');
   query('.ab-row-archived button[aria-label="action.unarchive"]').click();
   await pause();
   assert.equal(query('.ab-fixture-toast').textContent, 'action.unarchiveFailed');
